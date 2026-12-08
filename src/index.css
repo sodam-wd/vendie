@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+
+/* Vendie design tokens. */
+@theme {
+  --color-cream: #faf6ed;
+  --color-pink: #e8b9c9;
+  --color-lavender: #c8b8e0;
+  --color-mint: #b9d5c4;
+  --color-butter: #ead4a0;
+  --color-cocoa: #897568;
+  --color-ink: #4e4038;
+  /* Latin glyphs from Nunito (rounded), Hangul falls through to Jua (rounded). Both OFL-1.1, self-hosted. */
+  --font-sans: 'Nunito Variable', 'Jua', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --font-display: 'Jua', 'Nunito Variable', system-ui, sans-serif;
+  --radius-diary: 1.25rem;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-cocoa);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

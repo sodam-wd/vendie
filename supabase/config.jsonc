@@ -1,0 +1,41 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Vendie Supabase settings. Only the properties declared here are pushed by
+  // `supabase config push`; everything else on the project stays unchanged.
+  "project_id": "vendie",
+
+  "api": {
+    "schemas": ["public", "graphql_public"],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 1000
+  },
+
+  "auth": {
+    // Accounts are created only by the `signup` Edge Function (admin API with an internal alias).
+    // Public email sign-up must stay off so the nickname rules cannot be bypassed.
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 8,
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "email": {
+      "enable_confirmations": false
+    }
+  },
+
+  "storage": {
+    "file_size_limit": "5MiB"
+  },
+
+  // Public functions verify the request themselves (no user JWT yet).
+  "functions": {
+    "check-nickname": { "verify_jwt": false },
+    "signup": { "verify_jwt": false },
+    "login": { "verify_jwt": false },
+    "recover": { "verify_jwt": false },
+    "shared": { "verify_jwt": false },
+    "change-nickname": { "verify_jwt": true },
+    "change-password": { "verify_jwt": true },
+    "delete-account": { "verify_jwt": true }
+  }
+}
