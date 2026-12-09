@@ -223,9 +223,11 @@ export function StudioEditorPage() {
   const conflict = (autosave.error as { code?: string } | null)?.code === 'VERSION_CONFLICT';
 
   return (
-    <div className="flex h-full flex-col">
+    // Desktop: the editor fills the screen exactly (see Layout); the side panels scroll on their own
+    // and the 3D view takes whatever height is left, so nothing here grows the page.
+    <div data-fit-screen className="flex flex-col lg:min-h-0 lg:flex-1">
       {/* top bar: name, save, undo/redo, view */}
-      <div className="flex flex-wrap items-center gap-2 border-b-2 border-dashed border-cocoa/30 bg-white/60 px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b-2 border-dashed border-cocoa/30 bg-white/60 px-3 py-2">
         <h1 id="page-title" tabIndex={-1} className="sr-only">
           {t('studio.title')}: {doc.name}
         </h1>
@@ -272,7 +274,7 @@ export function StudioEditorPage() {
         </Button>
       </div>
       {autosave.error != null && (
-        <div className="px-3 pt-2">
+        <div className="shrink-0 px-3 pt-2">
           <InlineError error={autosave.error} />
           {conflict && (
             <Button
@@ -287,11 +289,14 @@ export function StudioEditorPage() {
         </div>
       )}
 
-      <div className="grid flex-1 gap-3 p-3 lg:grid-cols-[180px_1fr_320px]">
+      <div
+        data-testid="studio-layout"
+        className="grid flex-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[180px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)]"
+      >
         {/* left: tools */}
-        <nav aria-label={t('studio.tools')}>
-          <h2 className="mb-2 text-sm font-semibold text-cocoa">{t('studio.tools')}</h2>
-          <ul className="flex gap-1.5 overflow-x-auto lg:flex-col">
+        <nav aria-label={t('studio.tools')} className="min-w-0 lg:flex lg:min-h-0 lg:flex-col">
+          <h2 className="mb-2 shrink-0 text-sm font-semibold text-cocoa">{t('studio.tools')}</h2>
+          <ul className="relative flex gap-1.5 overflow-x-auto lg:min-h-0 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:p-1">
             {TOOLS.map((tl) => (
               <li key={tl}>
                 <button
@@ -314,7 +319,7 @@ export function StudioEditorPage() {
         </nav>
 
         {/* center: 3D */}
-        <section aria-label="3D" className="flex min-h-[360px] flex-col gap-2">
+        <section aria-label="3D" className="flex min-h-0 min-w-0 flex-col gap-2">
           <Segmented label={t('studio.view')} value={view} options={VIEWS.map((v) => ({ value: v, label: t(`studio.view.${v}` as DictKey) }))} onChange={setView} />
           <MachineStage
             label={`${doc.name} 3D`}
@@ -324,7 +329,7 @@ export function StudioEditorPage() {
             editable
             selectedDecalId={selectedDecal}
             resolve={resolve}
-            className="min-h-[360px] flex-1"
+            className="h-[360px] shrink-0 sm:h-[440px] lg:h-auto lg:min-h-0 lg:flex-1"
             onSurfaceClick={(surfaceId, uv) => {
               if (tool !== 'decals') return;
               if (selectedDecal) updateDecal(selectedDecal, { surfaceId, uv });
@@ -334,13 +339,13 @@ export function StudioEditorPage() {
         </section>
 
         {/* right: properties */}
-        <section id="studio-props" aria-labelledby="studio-props-h" className="flex flex-col gap-3">
-          <Card>
-            <h2 id="studio-props-h" className="mb-3 font-display text-lg text-cocoa">
+        <section id="studio-props" aria-labelledby="studio-props-h" data-testid="studio-props" className="relative flex min-w-0 flex-col lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-1">
+          <Card className="p-3!">
+            <h2 id="studio-props-h" className="mb-2 font-display text-lg text-cocoa">
               {t('studio.properties')} · {t(`studio.tool.${tool}` as DictKey)}
             </h2>
             {tool === 'body' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <Segmented
                   label={t('studio.surface')}
                   value={surface}
@@ -354,7 +359,7 @@ export function StudioEditorPage() {
               </div>
             )}
             {tool === 'sign' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <TextField label={t('studio.signText')} value={c.sign.text} maxLength={24} onChange={(e) => set(['sign', 'text'], 'signText')(e.target.value)} />
                 <Segmented
                   label={t('studio.signFont')}
@@ -364,7 +369,7 @@ export function StudioEditorPage() {
                 />
                 <ColorField label={t('studio.textColor')} value={c.sign.color} onChange={set(['sign', 'color'])} />
                 <ColorField label={t('studio.bgColor')} value={c.sign.background} onChange={set(['sign', 'background'])} />
-                <details className="rounded-xl border-2 border-cocoa/20 p-2">
+                <details name="studio-section" className="rounded-xl border-2 border-cocoa/20 p-2">
                   <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{t('studio.image')}</summary>
                   <ImagePicker compact value={c.sign.image} onChange={set(['sign', 'image'])} libraryGroups={['characters', 'stickers', 'brand']} />
                   {c.sign.image && (
@@ -376,9 +381,9 @@ export function StudioEditorPage() {
               </div>
             )}
             {tool === 'button' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <ColorField label={t('common.color')} value={c.button.color} onChange={set(['button', 'color'])} />
-                <details className="rounded-xl border-2 border-cocoa/20 p-2">
+                <details name="studio-section" className="rounded-xl border-2 border-cocoa/20 p-2">
                   <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{t('studio.image')}</summary>
                   <ImagePicker compact value={c.button.image} onChange={set(['button', 'image'])} />
                   {c.button.image && (
@@ -390,13 +395,13 @@ export function StudioEditorPage() {
               </div>
             )}
             {tool === 'window' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <ColorField label={t('studio.windowBorder')} value={c.window.borderColor} onChange={set(['window', 'borderColor'])} />
                 <RangeField label={t('studio.windowOpacity')} min={0.05} max={0.9} value={c.window.opacity} onChange={set(['window', 'opacity'])} format={(v) => `${Math.round(v * 100)}%`} />
               </div>
             )}
             {tool === 'interior' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <ColorField label={t('studio.interiorBg')} value={c.interior.background} onChange={set(['interior', 'background'])} />
                 <ColorField label={t('studio.lightColor')} value={c.interior.light.color} onChange={set(['interior', 'light', 'color'])} />
                 <RangeField label={t('studio.lightIntensity')} min={0} max={3} value={c.interior.light.intensity} onChange={set(['interior', 'light', 'intensity'])} />
@@ -405,7 +410,7 @@ export function StudioEditorPage() {
             )}
             {tool === 'shelves' && <ShelfEditor value={c.shelves} onChange={(v, k) => editConfig((cfg) => ({ ...cfg, shelves: v }), k)} />}
             {tool === 'decals' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2.5">
                 <p className="text-xs text-cocoa">{t('studio.decalHint')}</p>
                 <Segmented
                   label={t('studio.surface')}
@@ -413,7 +418,7 @@ export function StudioEditorPage() {
                   options={MACHINE_SURFACES.map((s) => ({ value: s, label: t(`studio.surface.${s}` as DictKey) }))}
                   onChange={setSurface}
                 />
-                <details open className="rounded-xl border-2 border-cocoa/20 p-2">
+                <details name="studio-section" open className="rounded-xl border-2 border-cocoa/20 p-2">
                   <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">{t('studio.addDecal')}</summary>
                   <ImagePicker compact value={null} onChange={(ref) => addDecal(ref)} libraryGroups={['stickers', 'characters']} />
                 </details>

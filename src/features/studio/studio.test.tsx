@@ -18,6 +18,17 @@ describe('machine studio', () => {
     // editor: left tools / center 3D / right properties / top save + undo/redo
     expect(await screen.findByTestId('machine-stage')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: '도구' })).toBeInTheDocument();
+
+    // desktop: editor fills the screen; side panels scroll inside instead of growing the page
+    const fit = document.querySelector('[data-fit-screen]');
+    expect(fit).toHaveClass('lg:flex-1', 'lg:min-h-0');
+    expect(document.getElementById('main')).toHaveClass('lg:has-[[data-fit-screen]]:flex', 'lg:has-[[data-fit-screen]]:min-h-0');
+    expect(screen.getByTestId('studio-layout')).toHaveClass('lg:min-h-0', 'lg:grid-rows-[minmax(0,1fr)]');
+    // `relative` keeps visually hidden inputs inside the scrolling panel instead of growing the page
+    expect(screen.getByTestId('studio-props')).toHaveClass('relative', 'lg:min-h-0', 'lg:overflow-y-auto');
+    expect(screen.getByRole('navigation', { name: '도구' }).querySelector('ul')).toHaveClass('relative', 'lg:overflow-y-auto');
+    expect(screen.getByRole('region', { name: '3D' })).toHaveClass('min-h-0');
+    expect(screen.getByRole('region', { name: '3D' }).className).not.toMatch(/min-h-\[/);
     await user.click(screen.getByRole('button', { name: '간판' }));
     const sign = screen.getByLabelText('간판 문구');
     await user.clear(sign);

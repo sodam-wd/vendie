@@ -19,6 +19,15 @@ const TABS: { to: string; key: DictKey; tone: string }[] = [
   { to: '/settings', key: 'nav.settings', tone: 'bg-lavender' },
 ];
 
+/**
+ * Pages that mark an element with `data-fit-screen` (editors) fill exactly the
+ * viewport on desktop: the shell stops growing and the page scrolls only inside
+ * its own panels.
+ */
+const FIT_SHELL = 'lg:has-[[data-fit-screen]]:h-full';
+const FIT_ROW = 'lg:has-[[data-fit-screen]]:min-h-0 lg:has-[[data-fit-screen]]:overflow-hidden';
+const FIT_MAIN = 'lg:has-[[data-fit-screen]]:flex lg:has-[[data-fit-screen]]:min-h-0 lg:has-[[data-fit-screen]]:flex-col';
+
 /** Diary shell: cover header + index tabs (side on desktop, drawer on mobile). */
 export function Layout({ children }: { children?: ReactNode }) {
   const t = useT();
@@ -68,7 +77,7 @@ export function Layout({ children }: { children?: ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-full flex-col">
+    <div className={cx('flex min-h-full flex-col', FIT_SHELL)}>
       <a href="#main" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-full focus:bg-cocoa focus:px-4 focus:py-2 focus:text-cream">
         {t('app.skip')}
       </a>
@@ -120,7 +129,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           </button>
         </div>
       </header>
-      <div className="flex flex-1">
+      <div className={cx('flex flex-1', FIT_ROW)}>
         <aside
           id="diary-index"
           className={cx(
@@ -137,7 +146,7 @@ export function Layout({ children }: { children?: ReactNode }) {
           )}
           {nav}
         </aside>
-        <main id="main" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 outline-none">
+        <main id="main" ref={mainRef} tabIndex={-1} className={cx('min-w-0 flex-1 outline-none', FIT_MAIN)}>
           <VersionChangeNotice />
           <ProfileGate>
             <StorageNotice />

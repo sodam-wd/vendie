@@ -22,6 +22,8 @@ export function hasWebGL(): boolean {
  * Frame for a 3D view: lazy loading indicator, WebGL check, error boundary with
  * an explanation and retry. `fallback` (2D/text content) is shown when 3D fails,
  * so every feature stays usable without WebGL.
+ * The frame's size always comes from `className`; the content is laid over it so
+ * a canvas never stretches the frame (and its layout) taller over time.
  */
 export function Stage({
   label,
@@ -50,29 +52,31 @@ export function Stage({
       className={cx('relative overflow-hidden rounded-diary border-2 border-cocoa/20 bg-gradient-to-b from-white to-cream', className)}
       style={{ touchAction: 'none' }}
     >
-      {!webgl ? (
-        failed
-      ) : (
-        <ErrorBoundary
-          resetKey={attempt}
-          fallback={() => (
-            <div className="flex h-full flex-col items-center justify-center gap-2">
-              {failed}
-              <Button onClick={() => setAttempt((a) => a + 1)}>{t('common.retry')}</Button>
-            </div>
-          )}
-        >
-          <Suspense
-            fallback={
-              <div role="status" className="flex h-full items-center justify-center text-cocoa">
-                {t('common.loading')}
+      <div className="absolute inset-0">
+        {!webgl ? (
+          failed
+        ) : (
+          <ErrorBoundary
+            resetKey={attempt}
+            fallback={() => (
+              <div className="flex h-full flex-col items-center justify-center gap-2">
+                {failed}
+                <Button onClick={() => setAttempt((a) => a + 1)}>{t('common.retry')}</Button>
               </div>
-            }
+            )}
           >
-            {children}
-          </Suspense>
-        </ErrorBoundary>
-      )}
+            <Suspense
+              fallback={
+                <div role="status" className="flex h-full items-center justify-center text-cocoa">
+                  {t('common.loading')}
+                </div>
+              }
+            >
+              {children}
+            </Suspense>
+          </ErrorBoundary>
+        )}
+      </div>
     </div>
   );
 }
