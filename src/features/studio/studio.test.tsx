@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMockApi } from '../../api/mock';
+import { newTestApi } from '../testing/localApi';
 import { defaultGoodsConfig } from '../../shared';
 import { renderApp } from '../testing/renderApp';
 
@@ -8,8 +8,7 @@ vi.mock('../scene-bridge', () => import('../testing/sceneMock'));
 
 describe('machine studio', () => {
   it('creates a machine, edits with undo/redo and saves manually', async () => {
-    const api = createMockApi();
-    await api.signup('사장님', 'password123', false);
+    const api = newTestApi();
     const user = userEvent.setup();
     renderApp(api, '/studio');
     await user.click(await screen.findByLabelText(/완전 랜덤형/));
@@ -39,13 +38,12 @@ describe('machine studio', () => {
       expect(m.type).toBe('random');
     });
     expect(screen.getAllByText('저장됨').length).toBeGreaterThan(0);
-  });
+  }, 20_000);
 });
 
 describe('manage', () => {
-  it('pauses sales, toggles the link and restocks', async () => {
-    const api = createMockApi();
-    await api.signup('사장님', 'password123', false);
+  it('pauses sales, restocks and offers a try-buy button', async () => {
+    const api = newTestApi();
     const g = await api.createGoods({ ...defaultGoodsConfig('sticker', '구름 스티커'), main: { image: { kind: 'library', file: 'sticker-cloud.png' }, offset: [0, 0], scale: 1, rotation: 0 } });
     const machines = await api.createMachine('fixed', 'A', (await import('../../shared')).defaultMachineConfig('fixed'));
     const l = await api.createListing(machines.id, { goodsId: g.id, price: 10, stock: 0, weight: 1, rarity: null, category: null, displayTransform: null });
@@ -58,14 +56,12 @@ describe('manage', () => {
     await user.click(screen.getByRole('button', { name: '판매 중지' }));
     expect(await screen.findByRole('button', { name: '판매 재개' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '링크 비활성화' }));
-    expect(await screen.findByRole('button', { name: '링크 활성화' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('공유 링크')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '뽑아 보기' })).toHaveAttribute('href', `/buy/${machines.id}`);
+    expect(screen.queryByText(/링크/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '재입고' }));
     await waitFor(async () => expect((await api.listListings(machines.id)).find((x) => x.id === l.id)?.stock).toBe(5));
     const [m] = await api.listMachines();
     expect(m.status).toBe('paused');
-    expect(m.shareEnabled).toBe(false);
   });
 });

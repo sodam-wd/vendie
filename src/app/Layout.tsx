@@ -1,32 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { useApi } from '../features/api/ApiContext';
-import { qk, useSession } from '../features/api/queries';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useT, useHtmlLang, type DictKey } from '../features/i18n';
 import { useSettings } from '../features/settings/store';
 import { cx } from '../features/common/ui';
+import { useProfile } from '../features/api/queries';
+import { useDbStatus } from '../features/api/dbStatus';
+import { ProfileGate } from '../features/profile/ProfilePages';
 import { libraryUrl } from '../shared';
 
-const TABS: { to: string; key: DictKey; tone: string; auth: boolean }[] = [
-  { to: '/room', key: 'nav.room', tone: 'bg-pink', auth: false },
-  { to: '/workshop', key: 'nav.workshop', tone: 'bg-butter', auth: true },
-  { to: '/studio', key: 'nav.studio', tone: 'bg-lavender', auth: true },
-  { to: '/manage', key: 'nav.manage', tone: 'bg-mint', auth: true },
-  { to: '/collection', key: 'nav.collection', tone: 'bg-pink', auth: true },
-  { to: '/cabinets', key: 'nav.cabinets', tone: 'bg-butter', auth: true },
-  { to: '/settings', key: 'nav.settings', tone: 'bg-lavender', auth: false },
+const TABS: { to: string; key: DictKey; tone: string }[] = [
+  { to: '/room', key: 'nav.room', tone: 'bg-pink' },
+  { to: '/workshop', key: 'nav.workshop', tone: 'bg-butter' },
+  { to: '/studio', key: 'nav.studio', tone: 'bg-lavender' },
+  { to: '/manage', key: 'nav.manage', tone: 'bg-mint' },
+  { to: '/collection', key: 'nav.collection', tone: 'bg-pink' },
+  { to: '/cabinets', key: 'nav.cabinets', tone: 'bg-butter' },
+  { to: '/import', key: 'nav.import', tone: 'bg-mint' },
+  { to: '/settings', key: 'nav.settings', tone: 'bg-lavender' },
 ];
 
 /** Diary shell: cover header + index tabs (side on desktop, drawer on mobile). */
 export function Layout({ children }: { children?: ReactNode }) {
   const t = useT();
   useHtmlLang();
-  const api = useApi();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
   const location = useLocation();
-  const { data: session } = useSession();
+  const { data: profile } = useProfile();
   const [menuOpen, setMenuOpen] = useState(false);
   const sound = useSettings((s) => s.sound);
   const setSound = useSettings((s) => s.setSound);
@@ -41,17 +39,10 @@ export function Layout({ children }: { children?: ReactNode }) {
     if (h && document.activeElement !== document.body) h.focus({ preventScroll: true });
   }, [location.pathname]);
 
-  const logout = async () => {
-    await api.logout().catch(() => undefined);
-    qc.setQueryData(qk.session, null);
-    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
-    navigate('/login');
-  };
-
   const nav = (
     <nav aria-label={t('nav.index')}>
       <ul className="flex flex-col gap-1.5">
-        {TABS.filter((tab) => !tab.auth || session).map((tab) => (
+        {TABS.map((tab) => (
           <li key={tab.to}>
             <NavLink
               to={tab.to}
@@ -99,6 +90,16 @@ export function Layout({ children }: { children?: ReactNode }) {
         </NavLink>
         <span className="hidden font-display text-sm text-cocoa lg:inline">{t('app.tagline')}</span>
         <div className="ml-auto flex items-center gap-1.5">
+          {profile && (
+            <NavLink
+              to="/settings"
+              className="hidden max-w-36 items-center gap-1 truncate rounded-full border-2 border-cocoa/20 bg-white px-3 py-1.5 text-sm text-cocoa sm:inline-flex"
+              aria-label={t('profile.headerLabel', { name: profile.nickname })}
+            >
+              <span aria-hidden>✿</span>
+              <span className="truncate">{profile.nickname}</span>
+            </NavLink>
+          )}
           <button
             type="button"
             onClick={() => setLang(lang === 'ko' ? 'en' : 'ko')}
@@ -117,18 +118,6 @@ export function Layout({ children }: { children?: ReactNode }) {
             <span aria-hidden>{sound ? '♪' : '♪̸'}</span>
             <span className="sr-only">{t('settings.sound')}</span>
           </button>
-          {session ? (
-            <>
-              <span className="hidden max-w-32 truncate text-sm text-cocoa sm:inline">{session.user.nickname}</span>
-              <button type="button" onClick={logout} className="min-h-11 rounded-full border-2 border-cocoa/30 bg-white px-3 text-xs font-bold">
-                {t('nav.logout')}
-              </button>
-            </>
-          ) : (
-            <NavLink to="/login" className="inline-flex min-h-11 items-center rounded-full border-2 border-cocoa bg-cocoa px-4 text-xs font-bold text-cream">
-              {t('nav.login')}
-            </NavLink>
-          )}
         </div>
       </header>
       <div className="flex flex-1">
@@ -140,12 +129,62 @@ export function Layout({ children }: { children?: ReactNode }) {
             menuOpen ? 'fixed inset-y-16 left-0 block shadow-xl' : 'hidden',
           )}
         >
+          {profile && (
+            <p className="truncate px-4 pb-2 text-sm text-cocoa sm:hidden">
+              <span aria-hidden>✿ </span>
+              {profile.nickname}
+            </p>
+          )}
           {nav}
         </aside>
         <main id="main" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1 outline-none">
-          {children ?? <Outlet />}
+          <VersionChangeNotice />
+          <ProfileGate>
+            <StorageNotice />
+            {children ?? <Outlet />}
+          </ProfileGate>
         </main>
       </div>
+    </div>
+  );
+}
+
+/** One-time notice that everything is saved only in this browser. */
+function StorageNotice() {
+  const t = useT();
+  const seen = useSettings((s) => s.storageNoticeSeen);
+  const dismiss = useSettings((s) => s.dismissStorageNotice);
+  if (seen) return null;
+  return (
+    <section
+      aria-label={t('notice.storage.title')}
+      className="mx-3 mt-3 flex flex-wrap items-center gap-2 rounded-diary border-2 border-cocoa/30 bg-butter/60 px-4 py-3 text-sm sm:mx-6"
+    >
+      <p className="min-w-0 flex-1">
+        <strong className="font-display text-cocoa">{t('notice.storage.title')}</strong> {t('notice.storage.body')}{' '}
+        <Link to="/settings" className="font-semibold underline">
+          {t('notice.storage.more')}
+        </Link>
+      </p>
+      <button type="button" onClick={dismiss} className="min-h-11 rounded-full border-2 border-cocoa/30 bg-white px-4 text-xs font-bold">
+        {t('notice.storage.ok')}
+      </button>
+    </section>
+  );
+}
+
+/** Another tab upgraded the database or replaced all data: ask to reload this tab. */
+function VersionChangeNotice() {
+  const t = useT();
+  const changed = useDbStatus((s) => s.versionChanged);
+  const reset = useDbStatus((s) => s.resetElsewhere);
+  if (!changed && !reset) return null;
+  return (
+    <div role="alert" className="mx-3 mt-3 flex flex-wrap items-center gap-2 rounded-diary border-2 border-red-800/40 bg-red-50 px-4 py-3 text-sm text-red-900 sm:mx-6">
+      <p className="min-w-0 flex-1">{changed ? t('notice.dbVersion') : t('notice.resetElsewhere')}</p>
+      <button type="button" onClick={() => window.location.reload()} className="min-h-11 rounded-full border-2 border-red-800/60 bg-white px-4 text-xs font-bold">
+        {t('common.reload')}
+      </button>
     </div>
   );
 }

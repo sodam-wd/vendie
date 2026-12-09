@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMockApi } from '../../api/mock';
+import { newTestApi } from '../testing/localApi';
 import { defaultMachineConfig } from '../../shared';
 import { renderApp } from '../testing/renderApp';
 import { switchGoodsType } from './GoodsWizard';
@@ -10,16 +10,14 @@ vi.mock('../scene-bridge', () => import('../testing/sceneMock'));
 
 describe('workshop', () => {
   it('shows an empty-state CTA', async () => {
-    const api = createMockApi();
-    await api.signup('제작자', 'password123', false);
+    const api = newTestApi();
     renderApp(api, '/workshop');
     expect(await screen.findByText('아직 만든 굿즈가 없어요.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '첫 굿즈 만들기' })).toHaveAttribute('href', '/workshop/new');
   });
 
   it('image → type → options → preview → save → register', async () => {
-    const api = createMockApi();
-    await api.signup('제작자', 'password123', false);
+    const api = newTestApi();
     const machine = await api.createMachine('fixed', '내 자판기', defaultMachineConfig('fixed'));
     const user = userEvent.setup();
     renderApp(api, '/workshop/new');
@@ -66,11 +64,10 @@ describe('workshop', () => {
     await user.click(screen.getByRole('button', { name: '등록하기' }));
     expect(await screen.findByText('자판기에 등록했어요.')).toBeInTheDocument();
     await waitFor(async () => expect(await api.listListings(machine.id)).toHaveLength(1));
-  });
+  }, 20_000);
 
   it('rejects unsupported files before upload', async () => {
-    const api = createMockApi();
-    await api.signup('제작자', 'password123', false);
+    const api = newTestApi();
     const user = userEvent.setup({ applyAccept: false });
     renderApp(api, '/workshop/new');
     const input = await screen.findByTestId('file-input');

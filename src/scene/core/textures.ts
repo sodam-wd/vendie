@@ -1,6 +1,10 @@
 /**
  * Image / texture caches with reference counting and dispose.
- * - Images load with crossOrigin="anonymous" (needed for WebGL upload and alpha reading).
+ * - Images load with crossOrigin="anonymous". Same-origin blob: and data: URLs never
+ *   taint the canvas, so WebGL upload and alpha reading work for them.
+ * - A loaded image stays usable after its object URL is revoked; textures and
+ *   outlines are rebuilt from the cached element. A revoked URL that is no longer
+ *   cached fails to load, is reported as IMAGE_LOAD, and renders without the image.
  * - Shared textures (images, patterns) are ref-counted; the GPU texture is disposed
  *   when the last user unmounts.
  * - Per-instance canvas textures are disposed when their inputs change or on unmount.
@@ -20,13 +24,25 @@ let pending = 0;
 /** Number of images still loading (used by offscreen export to wait for textures). */
 export const pendingImageLoads = () => pending;
 
+const DATA_KEY_MAX = 256;
+const dataKeys = new Map<string, string>();
+let dataKeySeq = 0;
+
 /**
- * Cache key for an image URL. Supabase signed URLs differ only by their token
- * query (re-signed every hour) — the object path identifies the asset, so the
- * texture survives URL refreshes without reloading or flicker.
+ * Cache key for an image URL. Images come from same-origin object URLs (blob:)
+ * or, for opened display files, inline data: URLs that can be megabytes long.
+ * Long data: URLs are mapped to a short id so per-render key strings, effect
+ * deps and texture cache keys stay cheap. Other URLs are used as-is.
  */
 export function stableImageKey(url: string): string {
-  return url.includes('/storage/v1/object/sign/') ? url.split('?')[0] : url;
+  if (!url.startsWith('data:') || url.length <= 256) return url;
+  let k = dataKeys.get(url);
+  if (k) return k;
+  k = `data#${++dataKeySeq}`;
+  dataKeys.set(url, k);
+  // forgetting an old id only costs a reload if that URL shows up again
+  while (dataKeys.size > DATA_KEY_MAX) dataKeys.delete(dataKeys.keys().next().value as string);
+  return k;
 }
 
 export function loadImage(url: string): Promise<HTMLImageElement> {

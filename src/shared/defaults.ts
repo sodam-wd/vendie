@@ -144,11 +144,6 @@ export const cloneTransform = (t: Transform = IDENTITY_TRANSFORM): Transform => 
 
 /* ───────── validation ───────── */
 
-/** NFKC + trim + lowercase. Backend MUST use the same normalization. */
-export function normalizeNickname(n: string): string {
-  return n.normalize('NFKC').trim().toLowerCase();
-}
-
 export function validateNickname(n: string): 'ok' | 'length' | 'chars' {
   const t = n.normalize('NFKC').trim();
   const len = [...t].length;
@@ -156,10 +151,6 @@ export function validateNickname(n: string): 'ok' | 'length' | 'chars' {
   // letters (any script incl. Hangul), digits, underscore, hyphen, period
   if (!/^[\p{L}\p{N}_.-]+$/u.test(t)) return 'chars';
   return 'ok';
-}
-
-export function validatePassword(p: string): boolean {
-  return p.length >= LIMITS.passwordMin;
 }
 
 export function isPositiveInt(n: unknown, max = Number.MAX_SAFE_INTEGER): n is number {

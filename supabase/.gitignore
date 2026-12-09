@@ -1,6 +1,0 @@
-# Supabase CLI local state (contains project ref) and secrets
-.temp/
-.branches/
-.env
-.env.*
-functions/.env

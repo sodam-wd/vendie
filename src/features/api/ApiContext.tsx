@@ -3,7 +3,7 @@ import type { VendieApi } from '../../shared';
 
 const ApiContext = createContext<VendieApi | null>(null);
 
-/** Injects the api implementation (real supabase api, or the in-memory mock in tests / dev ?mock=1). */
+/** Injects the api implementation (browser storage api; tests pass their own instance). */
 export function ApiProvider({ api, children }: { api: VendieApi; children: ReactNode }) {
   return <ApiContext.Provider value={api}>{children}</ApiContext.Provider>;
 }

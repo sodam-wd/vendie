@@ -325,7 +325,8 @@ export function RegisterToMachine({ goodsId, machineId: fixedMachineId }: { good
   });
   if (machines.isPending) return <Loading />;
   if (machines.error) return <ErrorState error={machines.error} onRetry={() => machines.refetch()} />;
-  const list = machines.data ?? [];
+  // received machines cannot take new listings
+  const list = (machines.data ?? []).filter((m) => m.origin !== 'imported');
   const selected = list.find((x) => x.id === machineId);
   const priceOk = isPositiveInt(price, LIMITS.priceMax);
   const stockOk = isNonNegativeInt(stock, LIMITS.stockMax);

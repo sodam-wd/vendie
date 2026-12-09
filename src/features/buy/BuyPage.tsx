@@ -11,7 +11,7 @@ import {
   type SharedMachine,
 } from '../../shared';
 import { useApi } from '../api/ApiContext';
-import { qk, useSession } from '../api/queries';
+import { qk } from '../api/queries';
 import { useT, type DictKey } from '../i18n';
 import { playSound } from '../sound/sound';
 import { errorCode } from '../common/errors';
@@ -19,6 +19,7 @@ import { GoodsThumb } from '../common/GoodsThumb';
 import { useImageResolver } from '../common/images';
 import { Badge, Button, Card, EmptyState, ErrorState, InlineError, LinkButton, Loading, NumberField, Page, cx } from '../common/ui';
 import { MachineStage, type GoodsLike } from '../scene-bridge';
+import { ImportedBadge } from '../common/ImportedBadge';
 
 type Dropping = { purchaseId: string; goods: GoodsLike } | null;
 import { usePrefersReducedMotion } from '../scene-bridge/Stage';
@@ -70,28 +71,27 @@ function PriceRange({ listings, remaining }: { listings: SharedListing[]; remain
   );
 }
 
+/** Buy from one of my own machines (#/buy/:machineId). Stock and coins are local to this browser. */
 export function BuyPage() {
-  const { token = '' } = useParams();
+  const { machineId = '' } = useParams();
   const t = useT();
   const api = useApi();
-  const { data: session, isPending: sessionPending } = useSession();
   const shared = useQuery({
-    queryKey: qk.sharedMachine(token),
-    queryFn: () => api.getSharedMachine(token),
-    retry: (n, e) => n < 2 && ['NETWORK', 'UNKNOWN'].includes(errorCode(e)),
+    queryKey: qk.buyMachine(machineId),
+    queryFn: () => api.getMachineForBuy(machineId),
   });
 
-  if (shared.isPending || sessionPending) return <Loading />;
+  if (shared.isPending) return <Loading />;
   if (shared.error)
     return (
       <Page title={t('error.title')}>
         <ErrorState error={shared.error} onRetry={() => shared.refetch()} />
       </Page>
     );
-  return <MachineScreen token={token} data={shared.data} loggedIn={!!session} />;
+  return <MachineScreen machineId={machineId} data={shared.data} />;
 }
 
-function MachineScreen({ token, data, loggedIn }: { token: string; data: SharedMachine; loggedIn: boolean }) {
+function MachineScreen({ machineId, data }: { machineId: string; data: SharedMachine }) {
   const t = useT();
   const resolve = useImageResolver(null, data.imageUrls, false);
   const listingsForStage = useMemo(
@@ -108,8 +108,15 @@ function MachineScreen({ token, data, loggedIn }: { token: string; data: SharedM
   );
 
   return (
-    <Page wide title={t('buy.title', { owner: data.ownerNickname })}>
-      <p className="-mt-2 mb-3 font-display text-lg text-cocoa">{data.machine.name}</p>
+    <Page
+      wide
+      title={t('buy.title', { machine: data.machine.name })}
+      actions={<LinkButton to={`/manage/${machineId}`}>{t('buy.toManage')}</LinkButton>}
+    >
+      <p className="-mt-2 mb-3 flex flex-wrap items-center gap-2 text-sm text-cocoa">
+        <ImportedBadge machine={data.machine} />
+        <span>{t('buy.localHint')}</span>
+      </p>
       <div className="grid gap-4 lg:grid-cols-[1fr_minmax(300px,420px)]">
         <MachineStage
           label={`${data.machine.name} 3D`}
@@ -125,7 +132,7 @@ function MachineScreen({ token, data, loggedIn }: { token: string; data: SharedM
           onCategoryClick={(cat) => flow.current?.onCategory(cat)}
           onButtonClick={() => flow.current?.onRandom()}
           selectedListingId={selectedId}
-          disabled={!loggedIn || paused}
+          disabled={paused}
           fallback={<p className="text-xs">{t('buy.pick')} →</p>}
         />
         <div className="flex flex-col gap-3">
@@ -135,34 +142,14 @@ function MachineScreen({ token, data, loggedIn }: { token: string; data: SharedM
               {t('buy.paused')}
             </p>
           )}
-          {!loggedIn ? (
-            <GuestPanel token={token} data={data} />
-          ) : paused ? (
+          {paused ? (
             <ListingList data={data} resolve={resolve} />
           ) : (
-            <BuyFlow token={token} data={data} resolve={resolve} setDropping={setDropping} flowRef={flow} selectedId={selectedId} setSelectedId={setSelectedId} />
+            <BuyFlow machineId={machineId} data={data} resolve={resolve} setDropping={setDropping} flowRef={flow} selectedId={selectedId} setSelectedId={setSelectedId} />
           )}
         </div>
       </div>
     </Page>
-  );
-}
-
-function GuestPanel({ token, data }: { token: string; data: SharedMachine }) {
-  const t = useT();
-  const resolve = useImageResolver(null, data.imageUrls, false);
-  return (
-    <>
-      <Card className="flex flex-col gap-2">
-        <p className="text-sm">
-          {t('common.readOnly')}
-        </p>
-        <LinkButton to={`/login?next=${encodeURIComponent(`/m/${token}`)}`} variant="primary">
-          {t('common.loginToBuy')}
-        </LinkButton>
-      </Card>
-      <ListingList data={data} resolve={resolve} />
-    </>
   );
 }
 
@@ -184,7 +171,7 @@ function ListingList({ data, resolve }: { data: SharedMachine; resolve: ReturnTy
 }
 
 function BuyFlow({
-  token,
+  machineId,
   data,
   resolve,
   setDropping,
@@ -194,7 +181,7 @@ function BuyFlow({
 }: {
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
-  token: string;
+  machineId: string;
   data: SharedMachine;
   resolve: ReturnType<typeof useImageResolver>;
   setDropping: (d: Dropping) => void;
@@ -204,7 +191,7 @@ function BuyFlow({
   const api = useApi();
   const qc = useQueryClient();
   const reduced = usePrefersReducedMotion();
-  const open = useQuery({ queryKey: qk.openSession(token), queryFn: () => api.getOpenSession(token) });
+  const open = useQuery({ queryKey: qk.openSession(machineId), queryFn: () => api.getOpenSession(machineId) });
   const [buySession, setBuySession] = useState<BuySession | null>(null);
   const [phase, setPhase] = useState<Phase>('budget');
   const [budget, setBudget] = useState(1000);
@@ -233,23 +220,24 @@ function BuyFlow({
   }, [open.data, api]);
 
   const start = useMutation({
-    mutationFn: () => api.startSession(token, budget),
+    mutationFn: () => api.startSession(machineId, budget),
     onSuccess: (s) => {
       setBuySession(s);
       setRemaining(s.remaining);
       setPhase('pick');
-      qc.setQueryData(qk.openSession(token), s);
+      qc.setQueryData(qk.openSession(machineId), s);
     },
   });
 
-  const refreshStock = () => void qc.invalidateQueries({ queryKey: qk.sharedMachine(token) });
+  const refreshStock = () => {
+    void qc.invalidateQueries({ queryKey: qk.buyMachine(machineId) });
+    void qc.invalidateQueries({ queryKey: qk.listings(machineId) });
+  };
 
   const buy = async (selection: PurchaseSelection) => {
     if (!buySession) return;
     setError(null);
     setPhase('processing');
-    // the same requestId is reused when retrying after a network failure, so a
-    // purchase that actually went through is never duplicated
     requestId.current ??= newRequestId();
     try {
       const r = await api.purchase(buySession.id, selection, requestId.current);
@@ -265,16 +253,16 @@ function BuyFlow({
       refreshStock();
     } catch (e) {
       const code = errorCode(e);
-      if (code !== 'NETWORK') requestId.current = null;
+      requestId.current = null;
       setError(e);
       if (code === 'SESSION_CLOSED') {
         setBuySession(null);
-        qc.setQueryData(qk.openSession(token), null);
+        qc.setQueryData(qk.openSession(machineId), null);
         setPhase('budget');
       } else {
         setPhase('pick');
       }
-      if (code === 'SOLD_OUT' || code === 'MACHINE_PAUSED' || code === 'LINK_DISABLED') refreshStock();
+      if (code === 'SOLD_OUT' || code === 'MACHINE_PAUSED') refreshStock();
     }
   };
 
@@ -314,7 +302,7 @@ function BuyFlow({
   const finish = useMutation({
     mutationFn: () => api.finishSession(buySession!.id),
     onSuccess: () => {
-      qc.setQueryData(qk.openSession(token), null);
+      qc.setQueryData(qk.openSession(machineId), null);
       setBuySession(null);
       setPhase('finished');
     },

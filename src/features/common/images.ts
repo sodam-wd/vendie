@@ -24,7 +24,7 @@ export function useImageResolver(value: unknown, known: Record<string, string> =
   const { data } = useQuery({
     queryKey: qk.assetUrls(ids),
     queryFn: () => api.resolveAssetUrls(ids),
-    enabled: fetchMissing && ids.length > 0 && api.isConfigured(),
+    enabled: fetchMissing && ids.length > 0,
     staleTime: 30 * 60 * 1000,
   });
   const merged = useMemo(() => ({ ...(data ?? {}), ...known }), [data, known]);

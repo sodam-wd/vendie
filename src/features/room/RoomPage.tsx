@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { IDENTITY_TRANSFORM, LIBRARY, libraryUrl, type FurnitureKind, type Room, type RoomConfig, type RoomObject, type Transform } from '../../shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { IDENTITY_TRANSFORM, type FurnitureKind, type Room, type RoomConfig, type RoomObject, type Transform } from '../../shared';
 import { useApi } from '../api/ApiContext';
-import { qk, useSession } from '../api/queries';
+import { qk } from '../api/queries';
 import { useT, type DictKey } from '../i18n';
 import { createHistoryStore, setIn } from '../editor/history';
 import { useAutosave, useEditorShortcuts } from '../editor/useAutosave';
 import { useImageResolver } from '../common/images';
 import { SurfaceEditor } from '../common/SurfaceEditor';
-import { Button, Card, CopyLink, ErrorState, InlineError, LinkButton, Loading, Page, RangeField, SaveIndicator, Toggle, cx, shareUrl } from '../common/ui';
+import { Button, Card, ErrorState, InlineError, Loading, Page, RangeField, SaveIndicator, cx } from '../common/ui';
+import { DownloadButton, today } from '../common/files';
 import { RoomStage } from '../scene-bridge';
 
 interface RoomDoc {
@@ -30,36 +31,8 @@ export function ensureFixedObjects(objects: RoomObject[]): RoomObject[] {
   return out;
 }
 
+/** My room: always available, no sign-in. */
 export function RoomPage() {
-  const { data: session, isPending } = useSession();
-  if (isPending) return <Loading />;
-  return session ? <MyRoom /> : <GuestLanding />;
-}
-
-function GuestLanding() {
-  const t = useT();
-  return (
-    <Page title={t('room.guest.title')}>
-      <div className="flex flex-col items-center gap-4 text-center">
-        <img src={libraryUrl('logo-full.png')} alt="Vendie — Make, Pick, Collect" className="h-40 object-contain" />
-        <div className="flex flex-wrap justify-center gap-3">
-          {LIBRARY.characters.map((c) => (
-            <img key={c} src={libraryUrl(c)} alt="" className="h-20 w-20 object-contain motion-safe:hover:-translate-y-1" />
-          ))}
-        </div>
-        <p className="max-w-md text-cocoa">{t('room.guest.body')}</p>
-        <div className="flex flex-wrap justify-center gap-2">
-          <LinkButton to="/signup" variant="primary">
-            {t('auth.submitSignup')}
-          </LinkButton>
-          <LinkButton to="/login">{t('nav.login')}</LinkButton>
-        </div>
-      </div>
-    </Page>
-  );
-}
-
-function MyRoom() {
   const t = useT();
   const api = useApi();
   const qc = useQueryClient();
@@ -92,13 +65,6 @@ function MyRoom() {
   };
   const autosave = useAutosave(useRoomEditor, save, { enabled: loaded.current });
   useEditorShortcuts({ undo, redo, save: () => void autosave.saveNow() });
-  const share = useMutation({
-    mutationFn: (v: boolean) => api.setRoomShare(v),
-    onSuccess: (r) => {
-      version.current = r.version;
-      qc.setQueryData<Room>(qk.room, r);
-    },
-  });
   const resolve = useImageResolver(doc?.config);
 
   const machineById = useMemo(() => new Map((machines.data ?? []).map((m) => [m.id, m])), [machines.data]);
@@ -121,8 +87,11 @@ function MyRoom() {
   };
   const target = (o: RoomObject): string | null => {
     switch (o.objectType) {
-      case 'machine':
-        return o.objectId ? `/studio/${o.objectId}` : '/studio';
+      case 'machine': {
+        if (!o.objectId) return '/studio';
+        // received machines open their buy screen; my own open the studio
+        return machineById.get(o.objectId)?.origin === 'imported' ? `/buy/${o.objectId}` : `/studio/${o.objectId}`;
+      }
       case 'cabinet':
         return o.objectId ? `/cabinets/${o.objectId}` : '/cabinets';
       case 'workbench':
@@ -149,7 +118,6 @@ function MyRoom() {
   const sel = doc.objects.find((o) => o.id === selected);
   const placedMachineIds = new Set(doc.objects.filter((o) => o.objectType === 'machine').map((o) => o.objectId));
   const placedCabinetIds = new Set(doc.objects.filter((o) => o.objectType === 'cabinet').map((o) => o.objectId));
-  const roomData = room.data;
 
   return (
     <Page
@@ -172,6 +140,14 @@ function MyRoom() {
             </>
           )}
           <SaveIndicator status={autosave.status} />
+          <DownloadButton
+            label={t('file.exportRoom')}
+            make={async () => {
+              await autosave.saveNow();
+              return api.exportRoom();
+            }}
+            filename={() => `vendie-room-${today()}.vendie`}
+          />
         </>
       }
     >
@@ -295,11 +271,6 @@ function MyRoom() {
                   )}
                 </div>
               )}
-            </Card>
-            <Card className="flex flex-col gap-2">
-              <Toggle label={t('room.share')} checked={roomData.shareEnabled} onChange={(v) => share.mutate(v)} />
-              {roomData.shareEnabled && <CopyLink url={shareUrl(`/r/${roomData.shareToken}`)} />}
-              <InlineError error={share.error} />
             </Card>
           </aside>
         )}

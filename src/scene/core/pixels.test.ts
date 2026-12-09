@@ -52,11 +52,19 @@ describe('patterns', () => {
 });
 
 describe('image cache key', () => {
-  it('signed Storage URLs share a key across token refreshes; other URLs are kept whole', () => {
-    const a = 'https://x.supabase.co/storage/v1/object/sign/assets/u1/a.png?token=AAA';
-    const b = 'https://x.supabase.co/storage/v1/object/sign/assets/u1/a.png?token=BBB';
-    expect(stableImageKey(a)).toBe(stableImageKey(b));
+  it('blob: and library URLs are kept whole', () => {
+    const blob = 'blob:http://localhost:5173/5b7c1f2e-0000-4000-8000-000000000000';
+    expect(stableImageKey(blob)).toBe(blob);
     expect(stableImageKey('/vendie/assets/sticker-heart.png?v=1')).toBe('/vendie/assets/sticker-heart.png?v=1');
+    expect(stableImageKey('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+  });
+  it('long data: URLs map to a short, stable, distinct key', () => {
+    const a = `data:image/png;base64,${'A'.repeat(5000)}`;
+    const b = `data:image/png;base64,${'B'.repeat(5000)}`;
+    const ka = stableImageKey(a);
+    expect(ka.length).toBeLessThan(32);
+    expect(stableImageKey(`${a}`)).toBe(ka);
+    expect(stableImageKey(b)).not.toBe(ka);
   });
 });
 

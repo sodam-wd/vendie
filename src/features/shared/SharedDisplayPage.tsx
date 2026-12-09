@@ -1,13 +1,10 @@
 import { useMemo } from 'react';
-import { useParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
 import type { SharedDisplay } from '../../shared';
-import { useApi } from '../api/ApiContext';
-import { qk, useSession } from '../api/queries';
 import { useT, type DictKey } from '../i18n';
+import { useSettings } from '../settings/store';
 import { GoodsThumb } from '../common/GoodsThumb';
 import { useImageResolver } from '../common/images';
-import { Card, ErrorState, LinkButton, Loading, Page } from '../common/ui';
+import { Card } from '../common/ui';
 import { CabinetStage, RoomStage, type CabinetItemView } from '../scene-bridge';
 
 type SharedCabinet = NonNullable<SharedDisplay['cabinet']>;
@@ -20,46 +17,39 @@ function cabinetItems(c: SharedCabinet): CabinetItemView[] {
   }));
 }
 
-/** Read-only shared cabinet (#/c/:token) or room (#/r/:token). No public plaza. */
-export function SharedDisplayPage({ kind }: { kind: 'cabinet' | 'room' }) {
-  const { token = '' } = useParams();
+export function displayTitle(d: SharedDisplay, t: ReturnType<typeof useT>): string {
+  return d.kind === 'cabinet' && d.cabinet ? t('viewer.cabinetTitle', { name: d.cabinet.config.name }) : t('viewer.roomTitle');
+}
+
+/** Read-only 3D view of a cabinet or room opened from an exported display file. */
+export function SharedDisplayView({ display: d }: { display: SharedDisplay }) {
   const t = useT();
-  const api = useApi();
-  const { data: session } = useSession();
-  const q = useQuery({ queryKey: qk.sharedDisplay(kind, token), queryFn: () => api.getSharedDisplay(kind, token), retry: false });
+  const lang = useSettings((s) => s.lang);
   const urls = useMemo(() => {
-    const all: Record<string, string> = { ...(q.data?.imageUrls ?? {}) };
-    const cabs = [q.data?.cabinet, ...(q.data?.cabinets ?? [])].filter(Boolean) as SharedCabinet[];
+    const all: Record<string, string> = { ...d.imageUrls };
+    const cabs = [d.cabinet, ...(d.cabinets ?? [])].filter(Boolean) as SharedCabinet[];
     for (const c of cabs) for (const pl of c.placements) Object.assign(all, pl.purchase.goodsSnapshot.imageUrls);
     return all;
-  }, [q.data]);
+  }, [d]);
   const resolve = useImageResolver(null, urls, false);
-
-  if (q.isPending) return <Loading />;
-  if (q.error)
-    return (
-      <Page title={t('error.title')}>
-        <ErrorState error={q.error} onRetry={() => q.refetch()} />
-      </Page>
-    );
-  const d = q.data;
-  const title = kind === 'cabinet' ? t('shared.cabinet', { owner: d.ownerNickname }) : t('shared.room', { owner: d.ownerNickname });
+  const title = displayTitle(d, t);
   const cabinetsAll = d.kind === 'cabinet' && d.cabinet ? [d.cabinet] : (d.cabinets ?? []);
+  const exported = new Date(d.exportedAt);
 
   return (
-    <Page wide title={title}>
-      <p role="note" className="mb-3 inline-flex items-center gap-1 rounded-full bg-lavender/60 px-3 py-1 text-sm">
-        <span aria-hidden>◆</span>
-        {t('common.readOnly')}
+    <>
+      <p role="note" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <span className="inline-flex items-center gap-1 rounded-full bg-lavender/60 px-3 py-1">
+          <span aria-hidden>◆</span>
+          {t('common.readOnly')}
+        </span>
+        {d.creatorNickname && <span className="text-cocoa">{t('viewer.creator', { name: d.creatorNickname })}</span>}
+        {!Number.isNaN(exported.getTime()) && (
+          <span className="text-cocoa">{t('viewer.exportedAt', { date: exported.toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US') })}</span>
+        )}
       </p>
       {d.kind === 'cabinet' && d.cabinet ? (
-        <CabinetStage
-          label={d.cabinet.config.name}
-          config={d.cabinet.config}
-          items={cabinetItems(d.cabinet)}
-          resolve={resolve}
-          className="h-[380px] sm:h-[520px]"
-        />
+        <CabinetStage label={title} config={d.cabinet.config} items={cabinetItems(d.cabinet)} resolve={resolve} className="h-[380px] sm:h-[520px]" />
       ) : d.room ? (
         <RoomStage
           label={title}
@@ -79,7 +69,7 @@ export function SharedDisplayPage({ kind }: { kind: 'cabinet' | 'room' }) {
             {c.config.name} · {t(`cabinets.type.${c.type}` as DictKey)}
           </h2>
           {c.placements.length === 0 ? (
-            <p className="text-sm text-cocoa">{t('cabinets.noItems')}</p>
+            <p className="text-sm text-cocoa">{t('viewer.noItems')}</p>
           ) : (
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
               {c.placements.map((pl) => (
@@ -92,14 +82,6 @@ export function SharedDisplayPage({ kind }: { kind: 'cabinet' | 'room' }) {
           )}
         </section>
       ))}
-      {!session && (
-        <Card className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm">{t('room.guest.body')}</p>
-          <LinkButton to="/signup" variant="primary">
-            {t('auth.submitSignup')}
-          </LinkButton>
-        </Card>
-      )}
-    </Page>
+    </>
   );
 }

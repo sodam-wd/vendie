@@ -1,20 +1,39 @@
 import type { VendieApi } from '../shared';
-import { createSupabaseApi, createUnconfiguredApi } from './client';
-import { createMockApi } from './mock';
+import { createLocalApi, type ExternalChangeKind } from './local';
 
-function wantsMock(): boolean {
-  if (typeof window === 'undefined') return false;
-  const { search, hash } = window.location;
-  return /[?&]mock=1\b/.test(search) || /[?&]mock=1\b/.test(hash);
+export { createLocalApi } from './local';
+export type { ExternalChangeKind, LocalApiOptions } from './local';
+
+const versionListeners = new Set<() => void>();
+
+/**
+ * Called when another tab opens a newer version of the local database.
+ * The UI should ask the user to reload this tab. Returns an unsubscribe function.
+ */
+export function onDatabaseVersionChange(listener: () => void): () => void {
+  versionListeners.add(listener);
+  return () => {
+    versionListeners.delete(listener);
+  };
 }
 
-function build(): VendieApi {
-  // `import.meta.env.DEV` is statically false in production builds, so this branch
-  // (and the mock module) is removed from the bundle.
-  if (import.meta.env.DEV && wantsMock()) return createMockApi({ latency: 150 });
-  const url = import.meta.env.VITE_SUPABASE_URL;
-  const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-  return url && key ? createSupabaseApi(url, key) : createUnconfiguredApi();
+const changeListeners = new Set<(kind: ExternalChangeKind) => void>();
+
+/**
+ * Called when another tab changes the local data. 'data': something was
+ * written (refresh queries). 'reset': all data was replaced or cleared by a
+ * backup restore or "delete all" (ask the user to reload). Changes made by
+ * this tab are not reported. Returns an unsubscribe function.
+ */
+export function onExternalChange(listener: (kind: ExternalChangeKind) => void): () => void {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
 }
 
-export const api: VendieApi = build();
+/** The app's single api instance: all data is stored in this browser (IndexedDB). */
+export const api: VendieApi = createLocalApi({
+  onVersionChange: () => versionListeners.forEach((l) => l()),
+  onExternalChange: (kind) => changeListeners.forEach((l) => l(kind)),
+});

@@ -17,25 +17,27 @@ import type {
 export type UUID = string;
 export type ISODate = string;
 
+/** Everything lives in this browser (IndexedDB via Dexie). There is a single local owner. */
+export const LOCAL_OWNER_ID = 'local';
+
+/** Where a record came from: made here, or brought in from a .vendie file. */
+export type Origin = 'own' | 'imported';
+
+/** Local nickname profile. No password, nothing leaves the browser. */
 export interface Profile {
-  id: UUID;
+  /** 2-15 chars, see validateNickname */
   nickname: string;
   createdAt: ISODate;
-}
-
-export interface Session {
-  user: Profile;
-  /** opaque; managed by supabase-js */
-  accessToken: string;
+  updatedAt: ISODate;
 }
 
 export interface Asset {
   id: UUID;
   ownerId: UUID;
-  storagePath: string;
+  origin: Origin;
   mime: 'image/png' | 'image/jpeg' | 'image/webp';
   size: number;
-  /** signed or public URL resolved by api layer; may expire */
+  /** object URL for the stored blob; valid for this page session */
   url: string;
   createdAt: ISODate;
 }
@@ -43,6 +45,8 @@ export interface Asset {
 export interface Goods {
   id: UUID;
   ownerId: UUID;
+  /** imported goods belong to an imported machine and are not listed in the workshop */
+  origin: Origin;
   type: GoodsType;
   config: GoodsConfig;
   /** optimistic concurrency version, increments on each update */
@@ -60,8 +64,10 @@ export interface Machine {
   name: string;
   config: MachineConfig;
   status: MachineStatus;
-  shareToken: string;
-  shareEnabled: boolean;
+  /** 'imported' machines are read-only designs with their own independent stock */
+  origin: Origin;
+  /** creator's nickname for imported machines, own nickname otherwise (null if no profile) */
+  creatorNickname: string | null;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -73,7 +79,7 @@ export interface Listing {
   id: UUID;
   machineId: UUID;
   goodsId: UUID;
-  /** live goods config for owner view; buyers see snapshot via shared payload */
+  /** live goods config for the manage view */
   goods?: Goods;
   price: number; // > 0
   stock: number; // >= 0
@@ -104,7 +110,7 @@ export interface Purchase {
   buyerId: UUID;
   requestId: string;
   price: number;
-  /** immutable snapshot of goods at purchase time; images copied/preserved */
+  /** immutable snapshot of goods at purchase time; referenced images are kept */
   goodsSnapshot: { type: GoodsType; config: GoodsConfig; imageUrls: Record<string, string> };
   rarity: Rarity | null;
   machineName: string;
@@ -117,8 +123,6 @@ export interface Cabinet {
   ownerId: UUID;
   type: CabinetType;
   config: CabinetConfig;
-  shareToken: string;
-  shareEnabled: boolean;
   version: number;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -135,12 +139,10 @@ export interface Room {
   ownerId: UUID;
   config: RoomConfig;
   objects: RoomObject[];
-  shareToken: string;
-  shareEnabled: boolean;
   version: number;
 }
 
-/* ───────────── Shared (read-only, token-based) payloads ───────────── */
+/* ───────────── Buy screen payload ───────────── */
 
 export interface SharedListing {
   id: UUID;
@@ -152,18 +154,22 @@ export interface SharedListing {
   goods: { type: GoodsType; config: GoodsConfig; imageUrls: Record<string, string> };
 }
 
+/** What the buy screen needs for one machine. */
 export interface SharedMachine {
-  machine: Pick<Machine, 'id' | 'type' | 'name' | 'config' | 'status'>;
-  ownerNickname: string;
+  machine: Pick<Machine, 'id' | 'type' | 'name' | 'config' | 'status' | 'origin' | 'creatorNickname'>;
   listings: SharedListing[];
   probabilityMode: ProbabilityMode;
   /** resolved urls for assets referenced by machine config */
   imageUrls: Record<string, string>;
 }
 
+/* ───────────── Read-only display (opened from a .vendie file) ───────────── */
+
 export interface SharedDisplay {
   kind: 'cabinet' | 'room';
-  ownerNickname: string;
+  /** export time, shown to the viewer */
+  exportedAt: ISODate;
+  creatorNickname: string | null;
   cabinet?: Cabinet & { placements: (Placement & { purchase: Purchase })[] };
   room?: Room;
   /** for room: cabinets placed in the room with their placements */
@@ -183,12 +189,8 @@ export type PurchaseErrorCode =
   | 'SOLD_OUT'
   | 'INSUFFICIENT_BUDGET'
   | 'MACHINE_PAUSED'
-  | 'LINK_DISABLED'
   | 'SESSION_CLOSED'
   | 'NOT_FOUND'
-  | 'UNAUTHORIZED'
-  | 'RATE_LIMITED'
-  | 'NETWORK'
   | 'UNKNOWN';
 
 export interface PurchaseResult {
@@ -200,18 +202,19 @@ export interface PurchaseResult {
 
 export type ApiErrorCode =
   | PurchaseErrorCode
-  | 'NICKNAME_TAKEN'
-  | 'NICKNAME_INVALID'
-  | 'PASSWORD_INVALID'
-  | 'INVALID_CREDENTIALS'
-  | 'RECOVERY_INVALID'
   | 'FILE_TYPE'
   | 'FILE_SIZE'
   | 'VERSION_CONFLICT'
   | 'LIMIT_EXCEEDED'
-  | 'NOT_OWNER'
   | 'VALIDATION'
-  | 'NOT_CONFIGURED';
+  /** browser storage quota exceeded or IndexedDB unavailable */
+  | 'STORAGE'
+  /** imported file is not a valid .vendie file, or is the wrong kind for this action */
+  | 'IMPORT_INVALID'
+  /** imported file was made by a newer Vendie version */
+  | 'IMPORT_VERSION'
+  /** action not allowed on an imported (read-only) record */
+  | 'READ_ONLY';
 
 export class ApiError extends Error {
   constructor(
@@ -225,33 +228,35 @@ export class ApiError extends Error {
 
 /* ───────────── API interface (implemented by src/api) ───────────── */
 
-export interface SignupResult {
-  session: Session;
-  /** shown exactly once */
-  recoveryCode: string;
+export interface StorageInfo {
+  /** bytes used / quota from navigator.storage.estimate(), null if unknown */
+  usage: number | null;
+  quota: number | null;
+  /** true if the browser granted persistent storage */
+  persisted: boolean;
+  /** last successful full backup export, null if never */
+  lastBackupAt: ISODate | null;
+}
+
+/** .vendie file kinds. A .vendie file is a ZIP (JSZip) with manifest.json, data.json and images/. */
+export type VendieFileKind = 'machine' | 'cabinet' | 'room' | 'backup';
+
+/** Summary read from a .vendie file without importing it. */
+export interface VendieFileInfo {
+  kind: VendieFileKind;
+  /** file format version */
+  formatVersion: number;
+  exportedAt: ISODate;
+  creatorNickname: string | null;
+  /** machine/cabinet name, null for room/backup */
+  name: string | null;
+  imageCount: number;
 }
 
 export interface VendieApi {
-  /** true when VITE_SUPABASE_URL / key are present */
-  isConfigured(): boolean;
-
-  // auth
-  getSession(): Promise<Session | null>;
-  onAuthChange(cb: (s: Session | null) => void): () => void;
-  checkNickname(nickname: string): Promise<{ available: boolean }>;
-  signup(nickname: string, password: string, remember: boolean): Promise<SignupResult>;
-  login(nickname: string, password: string, remember: boolean): Promise<Session>;
-  logout(): Promise<void>;
-  /** consumes code, sets new password, returns a fresh recovery code */
-  recover(nickname: string, recoveryCode: string, newPassword: string): Promise<{ recoveryCode: string }>;
-  changeNickname(newNickname: string, currentPassword: string): Promise<Profile>;
-  changePassword(currentPassword: string, newPassword: string): Promise<void>;
-  deleteAccount(currentPassword: string): Promise<void>;
-
   // assets
   uploadAsset(file: File): Promise<Asset>;
   listAssets(): Promise<Asset[]>;
-  /** resolve URLs for asset ids (owner or shared context) */
   resolveAssetUrls(assetIds: UUID[]): Promise<Record<UUID, string>>;
 
   // goods
@@ -266,12 +271,9 @@ export interface VendieApi {
   createMachine(type: MachineType, name: string, config: MachineConfig): Promise<Machine>;
   updateMachine(
     id: UUID,
-    patch: Partial<Pick<Machine, 'name' | 'config' | 'status' | 'shareEnabled'>> & {
-      probabilityMode?: ProbabilityMode;
-    },
+    patch: Partial<Pick<Machine, 'name' | 'config' | 'status'>> & { probabilityMode?: ProbabilityMode },
     expectedVersion: number,
   ): Promise<Machine>;
-  regenerateMachineToken(id: UUID): Promise<Machine>;
   deleteMachine(id: UUID): Promise<void>;
   getMachineProbabilityMode(id: UUID): Promise<ProbabilityMode>;
 
@@ -288,10 +290,10 @@ export interface VendieApi {
   restock(listingId: UUID, quantity: number): Promise<Listing>;
   deleteListing(id: UUID): Promise<void>;
 
-  // shared + buying
-  getSharedMachine(token: string): Promise<SharedMachine>;
-  startSession(machineToken: string, budget: number): Promise<BuySession>;
-  getOpenSession(machineToken: string): Promise<BuySession | null>;
+  // buying (from one of my machines)
+  getMachineForBuy(machineId: UUID): Promise<SharedMachine>;
+  startSession(machineId: UUID, budget: number): Promise<BuySession>;
+  getOpenSession(machineId: UUID): Promise<BuySession | null>;
   purchase(sessionId: UUID, selection: PurchaseSelection, requestId: string): Promise<PurchaseResult>;
   /** unclaimed purchases of a session (restored after refresh) */
   listUnclaimed(sessionId: UUID): Promise<Purchase[]>;
@@ -304,11 +306,7 @@ export interface VendieApi {
   // cabinets
   listCabinets(): Promise<(Cabinet & { placements: Placement[] })[]>;
   createCabinet(type: CabinetType, config: CabinetConfig): Promise<Cabinet>;
-  updateCabinet(
-    id: UUID,
-    patch: Partial<Pick<Cabinet, 'config' | 'shareEnabled'>>,
-    expectedVersion: number,
-  ): Promise<Cabinet>;
+  updateCabinet(id: UUID, patch: Partial<Pick<Cabinet, 'config'>>, expectedVersion: number): Promise<Cabinet>;
   deleteCabinet(id: UUID): Promise<void>;
   place(cabinetId: UUID, purchaseId: UUID, transform: Transform): Promise<Placement>;
   movePlacement(placementId: UUID, transform: Transform): Promise<Placement>;
@@ -317,7 +315,27 @@ export interface VendieApi {
   // room
   getRoom(): Promise<Room>;
   saveRoom(config: RoomConfig, objects: RoomObject[], expectedVersion: number): Promise<Room>;
-  setRoomShare(enabled: boolean): Promise<Room>;
 
-  getSharedDisplay(kind: 'cabinet' | 'room', token: string): Promise<SharedDisplay>;
+  // profile (local, no password)
+  getProfile(): Promise<Profile | null>;
+  /** create or rename the local profile; VALIDATION if the nickname is invalid */
+  saveProfile(nickname: string): Promise<Profile>;
+
+  // .vendie files (replace link sharing)
+  exportMachine(machineId: UUID): Promise<Blob>;
+  exportCabinet(cabinetId: UUID): Promise<Blob>;
+  exportRoom(): Promise<Blob>;
+  /** validate and summarize any .vendie file; nothing is saved */
+  inspectVendieFile(file: File): Promise<VendieFileInfo>;
+  /** save a machine file as a new imported machine with its own independent stock */
+  importMachineFile(file: File): Promise<Machine>;
+  /** parse a cabinet or room file for read-only viewing; nothing is saved */
+  openDisplayFile(file: File): Promise<SharedDisplay>;
+
+  // whole-data backup
+  exportBackup(): Promise<Blob>;
+  /** replaces ALL local data with the backup contents; validated fully before anything changes */
+  importBackup(file: File): Promise<void>;
+  clearAllData(): Promise<void>;
+  getStorageInfo(): Promise<StorageInfo>;
 }

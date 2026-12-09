@@ -40,7 +40,7 @@ export function CollectionPage() {
         <EmptyState
           message={t('collection.empty')}
           cta={
-            <LinkButton to="/studio" variant="primary">
+            <LinkButton to="/manage" variant="primary">
               {t('collection.emptyCta')}
             </LinkButton>
           }

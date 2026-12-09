@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LIMITS, isNonNegativeInt, isPositiveInt, type Listing, type Machine, type ProbabilityMode, type Rarity } from '../../shared';
@@ -12,7 +12,6 @@ import {
   Button,
   Card,
   ConfirmButton,
-  CopyLink,
   EmptyState,
   ErrorState,
   InlineError,
@@ -23,9 +22,10 @@ import {
   Segmented,
   SelectField,
   TextField,
-  shareUrl,
 } from '../common/ui';
 import { RegisterToMachine, WEIGHT_MAX } from '../workshop/GoodsWizard';
+import { DownloadButton, fileSlug } from '../common/files';
+import { ImportedBadge } from '../common/ImportedBadge';
 
 export function ManageListPage() {
   const t = useT();
@@ -47,23 +47,56 @@ export function ManageListPage() {
           }
         />
       ) : (
+        <div className="flex flex-col gap-6">
+          <MachineGroup title={t('manage.ownMachines')} machines={machines.data.filter((m) => m.origin !== 'imported')} empty={t('manage.ownEmpty')} />
+          <MachineGroup
+            title={t('manage.importedMachines')}
+            machines={machines.data.filter((m) => m.origin === 'imported')}
+            empty={t('manage.importedEmpty')}
+            cta={<LinkButton to="/import">{t('nav.import')}</LinkButton>}
+          />
+        </div>
+      )}
+    </Page>
+  );
+}
+
+function MachineGroup({ title, machines, empty, cta }: { title: string; machines: Machine[]; empty: string; cta?: ReactNode }) {
+  const t = useT();
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <h2 id={id} className="font-display text-xl text-cocoa">
+        {title} <span className="text-sm">({machines.length})</span>
+      </h2>
+      {machines.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-cocoa">
+          <p>{empty}</p>
+          {cta}
+        </div>
+      ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
-          {machines.data.map((m) => (
+          {machines.map((m) => (
             <Card as="li" key={m.id} className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{m.name}</span>
-                <span className="flex gap-1">
-                  <Badge tone={m.status === 'active' ? 'ok' : 'warn'}>{t(`manage.status.${m.status}`)}</Badge>
-                  <Badge tone={m.shareEnabled ? 'info' : 'off'}>{m.shareEnabled ? t('manage.linkOn') : t('manage.linkOff')}</Badge>
-                </span>
+                <Badge tone={m.status === 'active' ? 'ok' : 'warn'}>{t(`manage.status.${m.status}`)}</Badge>
               </div>
-              <p className="text-xs text-cocoa">{t(`studio.type.${m.type}` as DictKey)}</p>
-              <LinkButton to={`/manage/${m.id}`}>{t('nav.manage')}</LinkButton>
+              <p className="flex flex-wrap items-center gap-2 text-xs text-cocoa">
+                {t(`studio.type.${m.type}` as DictKey)}
+                <ImportedBadge machine={m} />
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <LinkButton to={`/manage/${m.id}`}>{t('nav.manage')}</LinkButton>
+                <LinkButton to={`/buy/${m.id}`} variant="primary">
+                  {t('manage.tryBuy')}
+                </LinkButton>
+              </div>
             </Card>
           ))}
         </ul>
       )}
-    </Page>
+    </section>
   );
 }
 
@@ -92,7 +125,6 @@ export function ManageMachinePage() {
     },
     onError: () => void qc.invalidateQueries({ queryKey: qk.machines }),
   });
-  const regen = useMutation({ mutationFn: () => api.regenerateMachineToken(machineId), onSuccess: replaceMachine });
   const del = useMutation({
     mutationFn: () => api.deleteMachine(machineId),
     onSuccess: () => {
@@ -106,18 +138,33 @@ export function ManageMachinePage() {
   if (!machine) return <ErrorState error={{ code: 'NOT_FOUND' }} />;
 
   const totalSold = (listings.data ?? []).reduce((n, l) => n + l.soldCount, 0);
-  const url = shareUrl(`/m/${machine.shareToken}`);
+  const readOnly = machine.origin === 'imported';
 
   return (
     <Page
       title={`${t('manage.title')} · ${machine.name}`}
-      actions={<LinkButton to={`/studio/${machine.id}`}>{t('nav.studio')}</LinkButton>}
+      actions={
+        <>
+          {!readOnly && <LinkButton to={`/studio/${machine.id}`}>{t('nav.studio')}</LinkButton>}
+          {!readOnly && (
+            <DownloadButton
+              label={t('file.exportMachine')}
+              make={() => api.exportMachine(machine.id)}
+              filename={() => `vendie-machine-${fileSlug(machine.name, 'machine')}.vendie`}
+            />
+          )}
+          <LinkButton to={`/buy/${machine.id}`} variant="primary">
+            {t('manage.tryBuy')}
+          </LinkButton>
+        </>
+      }
     >
       <div className="flex flex-col gap-4">
         <Card as="section" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={machine.status === 'active' ? 'ok' : 'warn'}>{t(`manage.status.${machine.status}`)}</Badge>
             <span className="text-sm text-cocoa">{t(`studio.type.${machine.type}` as DictKey)}</span>
+            <ImportedBadge machine={machine} />
             <span className="text-sm font-semibold">{t('manage.totalSold', { n: totalSold })}</span>
             <Button
               className="ml-auto"
@@ -127,20 +174,8 @@ export function ManageMachinePage() {
               {machine.status === 'active' ? t('manage.pause') : t('manage.resume')}
             </Button>
           </div>
-          <div className="flex flex-col gap-2">
-            <h2 className="font-display text-lg text-cocoa">{t('manage.link')}</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={machine.shareEnabled ? 'info' : 'off'}>{machine.shareEnabled ? t('manage.linkOn') : t('manage.linkOff')}</Badge>
-              <Button onClick={() => patch.mutate({ shareEnabled: !machine.shareEnabled })} disabled={patch.isPending}>
-                {machine.shareEnabled ? t('manage.linkDisable') : t('manage.linkEnable')}
-              </Button>
-              <Button onClick={() => regen.mutate()} disabled={regen.isPending}>
-                {t('manage.linkRegenerate')}
-              </Button>
-            </div>
-            {machine.shareEnabled && <CopyLink url={url} />}
-          </div>
-          {machine.type !== 'fixed' && prob.data && (
+          {readOnly && <p className="text-sm text-cocoa">{t('manage.importedHint')}</p>}
+          {machine.type !== 'fixed' && prob.data && !readOnly && (
             <Segmented<ProbabilityMode>
               label={t('manage.probability')}
               value={prob.data}
@@ -151,7 +186,7 @@ export function ManageMachinePage() {
               onChange={(v) => patch.mutate({ probabilityMode: v })}
             />
           )}
-          <InlineError error={patch.error ?? regen.error} />
+          <InlineError error={patch.error} />
         </Card>
 
         <section aria-labelledby="listings-h" className="flex flex-col gap-2">
@@ -159,11 +194,13 @@ export function ManageMachinePage() {
             <h2 id="listings-h" className="font-display text-xl text-cocoa">
               {t('manage.listings')}
             </h2>
-            <Button variant="primary" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
-              + {t('manage.addListing')}
-            </Button>
+            {!readOnly && (
+              <Button variant="primary" onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+                + {t('manage.addListing')}
+              </Button>
+            )}
           </div>
-          {adding && (
+          {adding && !readOnly && (
             <Card>
               <AddListing machineId={machineId} />
             </Card>
@@ -174,17 +211,23 @@ export function ManageMachinePage() {
             <ErrorState error={listings.error} onRetry={() => listings.refetch()} />
           ) : listings.data.length === 0 ? (
             <EmptyState
-              message={t('manage.noListings')}
+              message={readOnly ? t('buy.empty') : t('manage.noListings')}
               cta={
-                <LinkButton to="/workshop/new" variant="primary">
-                  {t('workshop.new')}
-                </LinkButton>
+                readOnly ? undefined : (
+                  <LinkButton to="/workshop/new" variant="primary">
+                    {t('workshop.new')}
+                  </LinkButton>
+                )
               }
             />
           ) : (
             <ul className="flex flex-col gap-2">
               {listings.data.map((l) => (
-                <ListingRow key={l.id} listing={l} machineId={machineId} showWeight={prob.data === 'weighted'} resolve={resolve} />
+                readOnly ? (
+                  <ReadOnlyListingRow key={l.id} listing={l} machineId={machineId} resolve={resolve} />
+                ) : (
+                  <ListingRow key={l.id} listing={l} machineId={machineId} showWeight={prob.data === 'weighted'} resolve={resolve} />
+                )
               ))}
             </ul>
           )}
@@ -227,6 +270,45 @@ function AddListing({ machineId }: { machineId: string }) {
       />
       {goodsId && <RegisterToMachine key={goodsId} goodsId={goodsId} machineId={machineId} />}
     </div>
+  );
+}
+
+/** Listing of a received machine: price and design are fixed; only restocking (my own stock) is allowed. */
+function ReadOnlyListingRow({ listing, machineId, resolve }: { listing: Listing; machineId: string; resolve: ReturnType<typeof useImageResolver> }) {
+  const t = useT();
+  const api = useApi();
+  const qc = useQueryClient();
+  const [qty, setQty] = useState(5);
+  const restock = useMutation({
+    mutationFn: () => api.restock(listing.id, qty),
+    onSuccess: (l) =>
+      qc.setQueryData<Listing[]>(qk.listings(machineId), (old) => (old ?? []).map((x) => (x.id === l.id ? { ...x, ...l, goods: l.goods ?? x.goods } : x))),
+  });
+  return (
+    <Card as="li" className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        {listing.goods && <GoodsThumb config={listing.goods.config} resolve={resolve} className="h-16 w-16 shrink-0" />}
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold">{listing.goods?.config.name ?? '—'}</p>
+          <p className="flex flex-wrap items-center gap-1.5 text-xs text-cocoa">
+            <span>{t('common.coins', { n: listing.price })}</span>
+            <span>· {t('manage.stock')} {listing.stock}</span>
+            <span>· {t('manage.sold', { n: listing.soldCount })}</span>
+            {listing.rarity && <span>· {t(`rarity.${listing.rarity}` as DictKey)}</span>}
+            {listing.stock === 0 && <Badge tone="off">{t('manage.soldOut')}</Badge>}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="w-32">
+          <NumberField label={t('manage.restockQty')} value={qty} min={1} max={LIMITS.stockMax} onChange={setQty} />
+        </div>
+        <Button disabled={!isNonNegativeInt(qty) || qty < 1 || restock.isPending} onClick={() => restock.mutate()}>
+          {t('manage.restock')}
+        </Button>
+      </div>
+      <InlineError error={restock.error} />
+    </Card>
   );
 }
 

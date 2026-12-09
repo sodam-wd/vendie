@@ -11,7 +11,6 @@ export const COLORS = {
 export const LIMITS = {
   nicknameMin: 2,
   nicknameMax: 15,
-  passwordMin: 8,
   uploadMaxBytes: 5 * 1024 * 1024,
   uploadMimes: ['image/png', 'image/jpeg', 'image/webp'] as const,
   budgetMax: 1_000_000,

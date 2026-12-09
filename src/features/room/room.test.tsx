@@ -1,21 +1,43 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMockApi } from '../../api/mock';
+import { newTestApi } from '../testing/localApi';
 import { renderApp } from '../testing/renderApp';
+import { mockDownloads } from '../testing/downloads';
+import { useSettings } from '../settings/store';
 import { ensureFixedObjects } from './RoomPage';
 
 vi.mock('../scene-bridge', () => import('../testing/sceneMock'));
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('My Room navigation', () => {
-  it('guests get a landing page with signup/login', async () => {
-    renderApp(createMockApi(), '/room');
-    expect(await screen.findByRole('heading', { name: '구경하러 오셨나요?' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '가입하기' })).toBeInTheDocument();
+  it('first visit opens my room directly, with a one-time storage notice', async () => {
+    const user = userEvent.setup();
+    renderApp(newTestApi(), '/room', 'ko', { storageNoticeSeen: false });
+    expect(await screen.findByRole('heading', { name: '내 방' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '로그인' })).not.toBeInTheDocument();
+    const notice = screen.getByRole('region', { name: '이 브라우저에 저장돼요.' });
+    await user.click(within(notice).getByRole('button', { name: '알겠어요' }));
+    expect(screen.queryByRole('region', { name: '이 브라우저에 저장돼요.' })).not.toBeInTheDocument();
+    expect(useSettings.getState().storageNoticeSeen).toBe(true);
+  });
+
+  it('exports the room as a display file', async () => {
+    const api = newTestApi();
+    const spy = vi.spyOn(api, 'exportRoom');
+    const { files } = mockDownloads();
+    const user = userEvent.setup();
+    renderApp(api, '/room');
+    await user.click(await screen.findByRole('button', { name: /방 파일로 내보내기/ }));
+    expect(await screen.findByText('파일을 내려받았어요.')).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toMatch(/^vendie-room-\d{4}-\d{2}-\d{2}\.vendie$/);
+    expect((await api.inspectVendieFile(new File([files[0].blob], files[0].name))).kind).toBe('room');
   });
 
   it('3D click and the text menu both navigate', async () => {
-    const api = createMockApi();
-    await api.signup('방주인', 'password123', false);
+    const api = newTestApi();
     const user = userEvent.setup();
     renderApp(api, '/room');
     // text alternative menu
@@ -39,7 +61,7 @@ describe('My Room navigation', () => {
 describe('i18n and settings', () => {
   it('switches the whole UI to English', async () => {
     const user = userEvent.setup();
-    renderApp(createMockApi(), '/settings');
+    renderApp(newTestApi(), '/settings');
     expect(await screen.findByRole('heading', { name: '설정' })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'English' }));
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();

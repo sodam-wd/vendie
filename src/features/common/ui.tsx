@@ -9,7 +9,7 @@ import {
 import { Link } from 'react-router';
 import { useT } from '../i18n';
 import { playSound } from '../sound/sound';
-import { errorKey, isRetryable } from './errors';
+import { errorCode, errorKey, isRetryable } from './errors';
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
@@ -79,8 +79,31 @@ export function Page({ title, actions, children, wide }: { title: ReactNode; act
   );
 }
 
-export function Card({ children, className, as: As = 'div', id }: { children: ReactNode; className?: string; as?: 'div' | 'section' | 'li' | 'article'; id?: string }) {
-  return <As id={id} className={cx('rounded-diary border-2 border-cocoa/20 bg-white/80 p-4 shadow-[0_3px_0_rgba(137,117,104,0.25)]', className)}>{children}</As>;
+export function Card({
+  children,
+  className,
+  as: As = 'div',
+  id,
+  'aria-label': ariaLabel,
+  'aria-labelledby': ariaLabelledby,
+}: {
+  children: ReactNode;
+  className?: string;
+  as?: 'div' | 'section' | 'li' | 'article';
+  id?: string;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+}) {
+  return (
+    <As
+      id={id}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledby}
+      className={cx('rounded-diary border-2 border-cocoa/20 bg-white/80 p-4 shadow-[0_3px_0_rgba(137,117,104,0.25)]', className)}
+    >
+      {children}
+    </As>
+  );
 }
 
 export function Loading({ label }: { label?: string }) {
@@ -110,6 +133,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       {onRetry && !isRetryable(error) && (
         <Button className="mt-3" variant="ghost" onClick={onRetry}>
           {t('common.retry')}
+        </Button>
+      )}
+      {errorCode(error) === 'STORAGE' && (
+        <Button className="ml-2 mt-3" variant="ghost" onClick={() => window.location.reload()}>
+          {t('common.reload')}
         </Button>
       )}
     </div>
@@ -473,40 +501,4 @@ export function SaveIndicator({ status }: { status: 'idle' | 'dirty' | 'saving' 
       <Badge tone={tone}>{text}</Badge>
     </span>
   );
-}
-
-export function CopyLink({ url }: { url: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
-  const id = useId();
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={id} className="sr-only">
-        {t('manage.link')}
-      </label>
-      <input id={id} readOnly value={url} className={cx(inputCls, 'min-w-0 flex-1 font-mono text-xs')} onFocus={(e) => e.currentTarget.select()} />
-      <Button
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          } catch {
-            /* clipboard unavailable; the field is selectable */
-          }
-        }}
-      >
-        {copied ? t('common.copied') : t('common.copy')}
-      </Button>
-      <span role="status" aria-live="polite" className="sr-only">
-        {copied ? t('common.copied') : ''}
-      </span>
-    </div>
-  );
-}
-
-/** Absolute share URL for a hash route, respecting the Pages base path. */
-export function shareUrl(path: string): string {
-  const { origin } = window.location;
-  return `${origin}${import.meta.env.BASE_URL}#${path}`;
 }

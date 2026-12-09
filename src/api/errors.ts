@@ -1,96 +1,59 @@
-import { ApiError, type ApiErrorCode } from '../shared';
+import { ApiError } from '../shared';
 
-const KNOWN: ApiErrorCode[] = [
-  'SOLD_OUT',
-  'INSUFFICIENT_BUDGET',
-  'MACHINE_PAUSED',
-  'LINK_DISABLED',
-  'SESSION_CLOSED',
-  'NOT_FOUND',
-  'UNAUTHORIZED',
-  'RATE_LIMITED',
-  'NETWORK',
-  'UNKNOWN',
-  'NICKNAME_TAKEN',
-  'NICKNAME_INVALID',
-  'PASSWORD_INVALID',
-  'INVALID_CREDENTIALS',
-  'RECOVERY_INVALID',
-  'FILE_TYPE',
-  'FILE_SIZE',
-  'VERSION_CONFLICT',
-  'LIMIT_EXCEEDED',
-  'NOT_OWNER',
-  'VALIDATION',
-  'NOT_CONFIGURED',
-];
+/** Native IndexedDB and Dexie error names that mean "the browser storage failed". */
+const STORAGE_ERRORS = new Set([
+  'QuotaExceededError',
+  'UnknownError',
+  'InvalidStateError',
+  'AbortError',
+  'TransactionInactiveError',
+  'VersionError',
+  'NotFoundError',
+  'SecurityError',
+  'DataCloneError',
+  'DataError',
+  'ReadOnlyError',
+  'TimeoutError',
+  'DatabaseClosedError',
+  'OpenFailedError',
+  'MissingAPIError',
+  'UpgradeError',
+  'BlockedError',
+]);
 
-export function isKnownCode(c: unknown): c is ApiErrorCode {
-  return typeof c === 'string' && (KNOWN as string[]).includes(c);
-}
+type ErrLike = { name?: unknown; message?: unknown; inner?: unknown; failures?: unknown };
 
-interface PgLikeError {
-  message?: string;
-  code?: string;
-  hint?: string | null;
-  details?: string | null;
-  status?: number;
+/** The error itself, plus the native errors Dexie wraps (inner / bulk failures). */
+function chain(e: unknown): ErrLike[] {
+  const out: ErrLike[] = [];
+  let cur: unknown = e;
+  for (let i = 0; i < 5 && cur && typeof cur === 'object'; i++) {
+    const x = cur as ErrLike;
+    out.push(x);
+    if (Array.isArray(x.failures) && x.failures.length) out.push(...chain(x.failures[0]));
+    cur = x.inner;
+  }
+  return out;
 }
 
 /**
- * Maps a PostgREST / Storage error to ApiError.
- * Codes raised by our SQL functions arrive as the message (hint 'vendie').
- * `unique` lets callers choose the meaning of a unique violation.
+ * Maps a storage error to ApiError.
+ * - QuotaExceededError anywhere in the chain (disk full, browser quota) → STORAGE
+ * - ConstraintError (unique index) → VALIDATION
+ * - other IndexedDB / Dexie storage failures (including "IndexedDB unavailable"
+ *   and a newer schema opened by another tab) → STORAGE
+ * - anything else (a bug) → UNKNOWN
  */
-export function fromDbError(e: unknown, unique: ApiErrorCode = 'VALIDATION'): ApiError {
+export function toApiError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
-  const err = (e ?? {}) as PgLikeError;
-  const msg = err.message ?? '';
-  if (isKnownCode(msg)) return new ApiError(msg);
-  switch (err.code) {
-    case '23505':
-      return new ApiError(unique);
-    case '23514':
-    case '23502':
-    case '22P02':
-    case '22023':
-    case '23503':
-      return new ApiError('VALIDATION');
-    case '42501':
-      return new ApiError('NOT_OWNER');
-    case 'PGRST116':
-      return new ApiError('NOT_FOUND');
-    case 'PGRST301':
-    case 'PGRST302':
-      return new ApiError('UNAUTHORIZED');
-  }
-  if (/row-level security/i.test(msg)) return new ApiError('NOT_OWNER');
-  if (/JWT|not authenticated/i.test(msg)) return new ApiError('UNAUTHORIZED');
-  if (isNetworkMessage(msg)) return new ApiError('NETWORK');
-  return new ApiError('UNKNOWN', msg || undefined);
-}
-
-export function isNetworkMessage(msg: string): boolean {
-  return /Failed to fetch|NetworkError|Load failed|fetch failed|ECONNREFUSED|ETIMEDOUT/i.test(msg);
-}
-
-/** Storage upload errors (bucket enforces MIME and size). */
-export function fromStorageError(e: unknown): ApiError {
-  const err = (e ?? {}) as PgLikeError & { statusCode?: string | number };
-  const msg = err.message ?? '';
-  const status = Number(err.statusCode ?? err.status);
-  if (status === 413 || /size|too large|exceeded the maximum/i.test(msg)) return new ApiError('FILE_SIZE');
-  if (status === 415 || /mime|content type/i.test(msg)) return new ApiError('FILE_TYPE');
-  if (/row-level security|unauthorized|403/i.test(msg)) return new ApiError('NOT_OWNER');
-  if (isNetworkMessage(msg)) return new ApiError('NETWORK');
-  return new ApiError('UNKNOWN', msg || undefined);
-}
-
-/** Edge Function error body: { error: CODE } */
-export function fromFunctionBody(body: unknown, status?: number): ApiError {
-  const code = (body as { error?: unknown } | null)?.error;
-  if (isKnownCode(code)) return new ApiError(code);
-  if (status === 429) return new ApiError('RATE_LIMITED');
-  if (status === 401) return new ApiError('UNAUTHORIZED');
-  return new ApiError('UNKNOWN');
+  const list = chain(e);
+  const inner = list.find((x) => x instanceof ApiError);
+  if (inner) return inner as unknown as ApiError;
+  const names = list.map((x) => (typeof x.name === 'string' ? x.name : ''));
+  const message = list.map((x) => x.message).find((m): m is string => typeof m === 'string' && m.length > 0);
+  if (names.includes('QuotaExceededError')) return new ApiError('STORAGE', message ?? 'QuotaExceededError');
+  if (names.includes('ConstraintError')) return new ApiError('VALIDATION');
+  const storage = names.find((n) => STORAGE_ERRORS.has(n));
+  if (storage) return new ApiError('STORAGE', message ?? storage);
+  return new ApiError('UNKNOWN', message);
 }

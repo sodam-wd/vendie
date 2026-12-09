@@ -20,12 +20,10 @@ import { useImageResolver } from '../common/images';
 import { SurfaceEditor } from '../common/SurfaceEditor';
 import { ShelfEditor } from '../common/ShelfEditor';
 import {
-  Badge,
   Button,
   Card,
   ColorField,
   ConfirmButton,
-  CopyLink,
   EmptyState,
   ErrorState,
   InlineError,
@@ -35,10 +33,9 @@ import {
   RangeField,
   SaveIndicator,
   TextField,
-  Toggle,
   cx,
-  shareUrl,
 } from '../common/ui';
+import { DownloadButton, fileSlug } from '../common/files';
 import { CabinetStage, cabinetBounds, suggestPlacement, type CabinetItemView } from '../scene-bridge';
 
 export const CABINET_TYPES: CabinetType[] = ['glass', 'pegboard', 'open', 'scrapboard'];
@@ -163,13 +160,6 @@ export function CabinetEditorPage() {
   const autosave = useAutosave(useCabinetEditor, save, { enabled: !!cabinet });
   useEditorShortcuts({ undo, redo, save: () => void autosave.saveNow() });
 
-  const share = useMutation({
-    mutationFn: (enabled: boolean) => api.updateCabinet(cabinetId, { shareEnabled: enabled }, version.current),
-    onSuccess: (c) => {
-      version.current = c.version;
-      replace(c);
-    },
-  });
   const del = useMutation({
     mutationFn: () => api.deleteCabinet(cabinetId),
     onSuccess: () => {
@@ -246,6 +236,14 @@ export function CabinetEditorPage() {
             {t('common.save')}
           </Button>
           <SaveIndicator status={autosave.status} />
+          <DownloadButton
+            label={t('file.exportCabinet')}
+            make={async () => {
+              await autosave.saveNow();
+              return api.exportCabinet(cabinetId);
+            }}
+            filename={() => `vendie-cabinet-${fileSlug(cfg.name, 'cabinet')}.vendie`}
+          />
         </>
       }
     >
@@ -391,12 +389,6 @@ export function CabinetEditorPage() {
               <ColorField label={t('studio.textColor')} value={cfg.nameplate.color} onChange={set(['nameplate', 'color'])} />
             </div>
           </details>
-          <Card className="flex flex-col gap-2">
-            <Toggle label={t('cabinets.share')} checked={cabinet.shareEnabled} onChange={(v) => share.mutate(v)} />
-            {cabinet.shareEnabled && <CopyLink url={shareUrl(`/c/${cabinet.shareToken}`)} />}
-            {!cabinet.shareEnabled && <Badge tone="off">{t('manage.linkOff')}</Badge>}
-            <InlineError error={share.error} />
-          </Card>
           <ConfirmButton label={t('common.delete')} message={t('cabinets.deleteConfirm')} onConfirm={() => del.mutate()} />
           <InlineError error={del.error} />
         </aside>

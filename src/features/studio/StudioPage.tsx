@@ -17,6 +17,7 @@ import { useT, type DictKey } from '../i18n';
 import { createHistoryStore, setIn } from '../editor/history';
 import { useAutosave, useEditorShortcuts } from '../editor/useAutosave';
 import { useImageResolver } from '../common/images';
+import { DownloadButton, fileSlug } from '../common/files';
 import { ImagePicker } from '../common/ImagePicker';
 import { SurfaceEditor } from '../common/SurfaceEditor';
 import { ShelfEditor } from '../common/ShelfEditor';
@@ -48,6 +49,8 @@ export function StudioListPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const machines = useQuery({ queryKey: qk.machines, queryFn: () => api.listMachines() });
+  // received machines are read-only designs and live only in manage
+  const own = useMemo(() => (machines.data ?? []).filter((m) => m.origin !== 'imported'), [machines.data]);
   const [type, setType] = useState<MachineType>('fixed');
   const [name, setName] = useState('');
   const create = useMutation({
@@ -104,11 +107,11 @@ export function StudioListPage() {
             <Loading />
           ) : machines.error ? (
             <ErrorState error={machines.error} onRetry={() => machines.refetch()} />
-          ) : machines.data.length === 0 ? (
+          ) : own.length === 0 ? (
             <EmptyState message={t('studio.empty')} />
           ) : (
             <ul className="flex flex-col gap-2">
-              {machines.data.map((m) => (
+              {own.map((m) => (
                 <Card as="li" key={m.id} className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2">
                     <span aria-hidden className="h-8 w-8 rounded-lg border-2 border-cocoa/30" style={{ background: m.config.surfaces.front.color }} />
@@ -120,6 +123,7 @@ export function StudioListPage() {
                   <span className="flex gap-1.5">
                     <LinkButton to={`/studio/${m.id}`}>{t('common.edit')}</LinkButton>
                     <LinkButton to={`/manage/${m.id}`}>{t('nav.manage')}</LinkButton>
+                    <LinkButton to={`/buy/${m.id}`}>{t('manage.tryBuy')}</LinkButton>
                   </span>
                 </Card>
               ))}
@@ -148,6 +152,7 @@ export function StudioEditorPage() {
   const t = useT();
   const api = useApi();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const machines = useQuery({ queryKey: qk.machines, queryFn: () => api.listMachines() });
   const listings = useQuery({ queryKey: qk.listings(machineId), queryFn: () => api.listListings(machineId), enabled: !!machineId });
   const machine = machines.data?.find((m) => m.id === machineId);
@@ -165,7 +170,7 @@ export function StudioEditorPage() {
   const loaded = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!machine || loaded.current === machine.id) return;
+    if (!machine || machine.origin === 'imported' || loaded.current === machine.id) return;
     useMachineEditor.getState().reset({ name: machine.name, config: structuredClone(machine.config) });
     version.current = machine.version;
     loaded.current = machine.id;
@@ -188,6 +193,18 @@ export function StudioEditorPage() {
   if (machines.isPending) return <Loading />;
   if (machines.error) return <ErrorState error={machines.error} onRetry={() => machines.refetch()} />;
   if (!machine) return <ErrorState error={{ code: 'NOT_FOUND' }} />;
+  if (machine.origin === 'imported')
+    return (
+      <Page title={machine.name}>
+        <ErrorState error={{ code: 'READ_ONLY' }} />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <LinkButton to={`/manage/${machine.id}`}>{t('nav.manage')}</LinkButton>
+          <LinkButton to={`/buy/${machine.id}`} variant="primary">
+            {t('manage.tryBuy')}
+          </LinkButton>
+        </div>
+      </Page>
+    );
   if (!doc) return <Loading />;
 
   const c = doc.config;
@@ -237,6 +254,22 @@ export function StudioEditorPage() {
         <LinkButton to={`/manage/${machine.id}`} className="ml-auto">
           {t('studio.toManage')}
         </LinkButton>
+        <DownloadButton
+          label={t('file.exportMachine')}
+          make={async () => {
+            await autosave.saveNow();
+            return api.exportMachine(machine.id);
+          }}
+          filename={() => `vendie-machine-${fileSlug(doc.name || machine.name, 'machine')}.vendie`}
+        />
+        <Button
+          onClick={async () => {
+            await autosave.saveNow();
+            navigate(`/buy/${machine.id}`);
+          }}
+        >
+          {t('manage.tryBuy')}
+        </Button>
       </div>
       {autosave.error != null && (
         <div className="px-3 pt-2">
